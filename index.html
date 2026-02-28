@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>眼聽八方 (Eye-Hear) - 終極完整版</title>
+    <style>
+        :root { --primary: #3182ce; --danger: #e53e3e; --bg: #f4f7f6; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background-color: var(--bg); transition: background 0.3s; }
+        #container { text-align: center; background: white; padding: 20px; border-radius: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); width: 90%; max-width: 450px; box-sizing: border-box; }
+        
+        /* 診斷列 */
+        #diag-box { background: #fff5f5; color: #c53030; font-size: 12px; padding: 10px; border-radius: 12px; margin-bottom: 12px; border: 1px solid #feb2b2; display: none; text-align: left; word-break: break-all; }
+        
+        /* 狀態與跑馬燈 */
+        #status-container { min-height: 80px; display: flex; align-items: center; justify-content: center; background: #fafafa; border-radius: 16px; margin: 15px 0; border: 1px dashed #cbd5e0; overflow: hidden; }
+        #status { font-size: 20px; font-weight: bold; color: #4a5568; transition: 0.3s; }
+        .marquee { white-space: nowrap; font-size: 50px !important; font-weight: 900; color: var(--danger); animation: scroll 4s linear infinite; padding-left: 100%; display: inline-block; }
+        @keyframes scroll { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
+
+        /* 數據面板 */
+        .debug-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; background: #ebf8ff; padding: 12px; border-radius: 12px; color: #2c5282; margin-bottom: 15px; }
+        
+        /* 語音翻譯 */
+        #words-box { background: #1a202c; color: white; padding: 12px; border-radius: 12px; min-height: 40px; font-size: 15px; margin-bottom: 15px; text-align: left; border-left: 4px solid var(--primary); }
+
+        /* 進度條 */
+        .progress-item { text-align: left; margin-bottom: 8px; }
+        .label { font-size: 12px; font-weight: bold; color: #4a5568; margin-bottom: 4px; display: flex; justify-content: space-between; }
+        .bar-bg { width: 100%; height: 10px; background: #edf2f7; border-radius: 5px; overflow: hidden; }
+        .bar-fill { height: 100%; width: 0%; transition: width 0.1s linear; }
+        
+        #fireFill { background: linear-gradient(90deg, #feb2b2, #f56565); }
+        #carFill { background: linear-gradient(90deg, #90cdf4, #4299e1); }
+        #doorFill { background: linear-gradient(90deg, #d6bcfa, #9f7aea); }
+        #nameFill { background: linear-gradient(90deg, #fbd38d, #ed8936); }
+
+        /* 按鈕 */
+        button { padding: 18px; font-size: 20px; font-weight: bold; cursor: pointer; background: var(--primary); color: white; border: none; border-radius: 16px; width: 100%; transition: 0.2s; box-shadow: 0 4px 12px rgba(49,130,206,0.3); }
+        button:active { transform: scale(0.98); }
+        button.stop { background: var(--danger); box-shadow: 0 4px 12px rgba(229,62,62,0.3); }
+
+        /* 全屏閃爍 */
+        .alert-active { animation: flashBG 0.3s infinite alternate; }
+        @keyframes flashBG { from { background: var(--bg); } to { background: #ff8080; } }
+    </style>
+</head>
+<body>
+
+<div id="container">
+    <h2 style="margin:0 0 10px 0; color:#2d3748;">👀 眼聽八方</h2>
+    
+    <div id="diag-box"></div>
+
+    <div class="debug-grid">
+        <span>音量: <b id="vol">0</b></span>
+        <span>純度: <b id="pur">0</b></span>
+        <span>頻率: <b id="hz">0</b> Hz</span>
+        <span>狀態: <b id="st">待命</b></span>
+    </div>
+
+    <div id="words-box">
+        <div id="words" style="color:#a0aec0;">等待語音執行...</div>
+    </div>
+
+    <div class="progress-item">
+        <div class="label"><span>🔥 火警警報</span></div>
+        <div class="bar-bg"><div id="fireFill" class="bar-fill"></div></div>
+    </div>
+    <div class="progress-item">
+        <div class="label"><span>🚗 汽車喇叭</span></div>
+        <div class="bar-bg"><div id="carFill" class="bar-fill"></div></div>
+    </div>
+    <div class="progress-item">
+        <div class="label"><span>🔔 門鐘叮噹</span></div>
+        <div class="bar-bg"><div id="doorFill" class="bar-fill"></div></div>
+    </div>
+    <div class="progress-item">
+        <div class="label"><span>🗣️ 呼叫名字</span></div>
+        <div class="bar-bg"><div id="nameFill" class="bar-fill"></div></div>
+    </div>
+
+    <div id="status-container">
+        <div id="status">準備就緒</div>
+    </div>
+
+    <button id="btn">開始執行</button>
+</div>
+
+<script>
+    let audioCtx, analyser, isRun = false, animId, alerted = false;
+    let soundHistory = [], lastT = 0;
+    const NAME_LIST = ["鎧殷","凱恩","凱欣","亞女","囡囡","食飯","開飯","幫手"];
+
+    const btn = document.getElementById('btn');
+    const stDiv = document.getElementById('status');
+    const diagBox = document.getElementById('diag-box');
+    const wordsDiv = document.getElementById('words');
+
+    function showDiag(msg) {
+        diagBox.style.display = 'block';
+        diagBox.innerHTML = `⚠️ 診斷: ${msg}`;
+    }
+
+    // 語音辨識初始化
+    const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    if (Speech) {
+        recognition = new Speech();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = 'yue-Hant-HK';
+        recognition.onresult = (e) => {
+            if (alerted) return;
+            let final = '', interim = '';
+            for (let i = e.resultIndex; i < e.results.length; ++i) {
+                if (e.results[i].isFinal) final += e.results[i][0].transcript;
+                else interim += e.results[i][0].transcript;
+            }
+            wordsDiv.innerHTML = `<b>${final}</b> <span style="color:#718096">${interim}</span>`;
+            if (NAME_LIST.some(k => (final + interim).includes(k))) trigger('name');
+        };
+        recognition.onerror = (e) => { if (isRun) console.log("語音暫時中斷:", e.error); };
+        recognition.onend = () => { if (isRun) recognition.start(); };
+    }
+
+    btn.onclick = async () => {
+        if (isRun) {
+            // 停止執行
+            isRun = false;
+            if (audioCtx) audioCtx.close();
+            cancelAnimationFrame(animId);
+            if (recognition) recognition.stop();
+            btn.textContent = '開始執行'; btn.className = '';
+            stDiv.textContent = '已停止執行'; stDiv.className = '';
+            document.body.className = '';
+        } else {
+            // 開始執行
+            try {
+                diagBox.style.display = 'none';
+                
+                // 極簡請求：提高手錶相容性
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+                    .catch(err => {
+                        if (err.name === 'NotAllowedError') throw new Error("權限被拒！請在手錶設定中開啟麥克風。");
+                        if (err.name === 'NotReadableError') throw new Error("硬體佔用！請關閉語音助理(Siri/Bixby)。");
+                        throw err;
+                    });
+
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                analyser = audioCtx.createAnalyser();
+                analyser.fftSize = 2048;
+                const mic = audioCtx.createMediaStreamSource(stream);
+                mic.connect(analyser);
+
+                if (recognition) recognition.start();
+                
+                isRun = true; alerted = false; lastT = Date.now(); soundHistory = [];
+                btn.textContent = '停止執行'; btn.className = 'stop';
+                stDiv.textContent = '🟢 執行中...';
+                detect();
+            } catch (err) {
+                showDiag(err.message || err);
+            }
+        }
+    };
+
+    function detect() {
+        if (!isRun) return;
+        const now = Date.now(), dt = now - lastT; lastT = now;
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        analyser.getByteFrequencyData(data);
+
+        let sum = 0, maxE = 0, maxI = 0;
+        for (let i = 0; i < data.length; i++) {
+            sum += data[i];
+            if (data[i] > maxE) { maxE = data[i]; maxI = i; }
+        }
+        let avg = sum / data.length;
+        let pur = avg > 0 ? (maxE / avg).toFixed(1) : 0;
+        
+        document.getElementById('vol').textContent = Math.round(avg);
+        document.getElementById('pur').textContent = pur;
+
+        let type = 'none';
+        // 純度過濾器 (2.0)
+        if (avg > 75 && pur > 2.0) {
+            const hz = Math.round(maxI * (audioCtx.sampleRate / analyser.fftSize));
+            document.getElementById('hz').textContent = hz;
+            document.getElementById('st').textContent = "偵測純音";
+
+            if (hz >= 2000) type = 'fire';
+            else if (hz >= 800 && hz < 2000) type = 'doorbell';
+            else if (hz >= 300 && hz <= 600) type = 'car';
+        } else {
+            document.getElementById('hz').textContent = '0';
+            document.getElementById('st').textContent = avg > 75 ? "雜音屏蔽" : "監聽中";
+        }
+
+        soundHistory.push({ time: now, duration: dt, type: type });
+        soundHistory = soundHistory.filter(i => (now - i.time) <= 5000);
+
+        let fT = 0, cT = 0, dT = 0;
+        for (let i of soundHistory) {
+            if (i.type === 'fire') fT += i.duration;
+            if (i.type === 'car') cT += i.duration;
+            if (i.type === 'doorbell') dT += i.duration;
+        }
+
+        if (!alerted) {
+            document.getElementById('fireFill').style.width = Math.min((fT/2500)*100, 100) + '%';
+            document.getElementById('carFill').style.width = Math.min((cT/2000)*100, 100) + '%';
+            document.getElementById('doorFill').style.width = Math.min((dT/800)*100, 100) + '%';
+            
+            if (fT >= 2500) trigger('fire');
+            else if (dT >= 800) trigger('doorbell');
+            else if (cT >= 2000) trigger('car');
+        }
+        animId = requestAnimationFrame(detect);
+    }
+
+    function trigger(t) {
+        if (alerted) return; alerted = true;
+        stDiv.className = 'marquee';
+        let v = [200, 100];
+
+        if (t === 'fire') { stDiv.innerHTML = '🚨 火警！速逃 🚨'; document.body.className = 'alert-active'; v = [1000, 200, 1000]; }
+        else if (t === 'doorbell') { stDiv.innerHTML = '🔔 有人㩒門鐘！ 🔔'; v = [300, 100, 300]; }
+        else if (t === 'car') { stDiv.innerHTML = '🚗 小心車輛！ 🚗'; v = [500, 100, 500]; }
+        else if (t === 'name') { 
+            stDiv.innerHTML = '🗣️ 鎧殷，有人叫你！ 🗣️'; v = [400, 100, 800]; 
+            document.getElementById('nameFill').style.width = '100%';
+        }
+        
+        if ('vibrate' in navigator) navigator.vibrate(v);
+
+        setTimeout(() => {
+            alerted = false; document.body.className = '';
+            stDiv.className = ''; stDiv.textContent = '🟢 執行中...';
+            document.getElementById('nameFill').style.width = '0%';
+        }, 6000);
+    }
+</script>
+
+</body>
+</html>
